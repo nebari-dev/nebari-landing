@@ -14,9 +14,9 @@ if (typeof globalThis.ResizeObserver === "undefined") {
 }
 
 // Existing tests that mock @/api/client directly never reach fetch, so the
-// MSW server is effectively dormant for them. `onUnhandledRequest: "bypass"`
+// MSW server is effectively dormant for them. `onUnhandledFrame: "bypass"`
 // keeps such tests passing if they ever do call fetch for an unrelated URL.
-beforeAll(() => server.listen({ onUnhandledRequest: "bypass" }));
+beforeAll(() => server.listen({ onUnhandledFrame: "bypass" }));
 
 afterEach(() => {
   server.resetHandlers();

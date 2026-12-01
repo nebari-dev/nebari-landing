@@ -46,7 +46,7 @@ for (const cookie of document.cookie.split(";")) {
 if (import.meta.env.VITE_USE_MOCKS === "1" && !window.__PW_E2E_AUTH__) {
   const { worker } = await import("../mocks/browser");
   await worker.start({
-    onUnhandledRequest: "bypass",
+    onUnhandledFrame: "bypass",
     serviceWorker: { url: "/mockServiceWorker.js" },
   });
 }
