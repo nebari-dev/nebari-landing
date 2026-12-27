@@ -103,7 +103,7 @@ func TestProbeRunnerRejectsProtectedTargets(t *testing.T) {
 		"http://app.team-a.example.com:8080/health",
 	} {
 		t.Run(rawURL, func(t *testing.T) {
-			if err := validateProbeRunnerTarget(rawURL); err == nil {
+			if err := validateProbeRunnerTarget(rawURL, cache.HealthCheckTargetPolicy{}); err == nil {
 				t.Fatal("expected protected target to be rejected")
 			}
 		})
@@ -111,8 +111,27 @@ func TestProbeRunnerRejectsProtectedTargets(t *testing.T) {
 }
 
 func TestProbeRunnerAllowsServiceNamespaceTarget(t *testing.T) {
-	if err := validateProbeRunnerTarget("http://app-backend.team-a:8080/ready"); err != nil {
+	if err := validateProbeRunnerTarget("http://app-backend.team-a:8080/ready", cache.HealthCheckTargetPolicy{}); err != nil {
 		t.Fatalf("expected service.namespace target to be allowed, got %v", err)
+	}
+}
+
+func TestProbeRunnerHonorsAllowedSystemNamespaces(t *testing.T) {
+	policy, err := cache.NewHealthCheckTargetPolicy([]string{"pack-system"})
+	if err != nil {
+		t.Fatalf("NewHealthCheckTargetPolicy: %v", err)
+	}
+	if err := validateProbeRunnerTarget("http://frontend.pack-system:8080/", policy); err != nil {
+		t.Fatalf("expected allowed system namespace to be probed, got %v", err)
+	}
+	for _, rawURL := range []string{
+		"http://frontend.other-system:8080/",
+		"http://db.pack-system:5432/",
+		"http://app.kube-system:8080/health",
+	} {
+		if err := validateProbeRunnerTarget(rawURL, policy); err == nil {
+			t.Fatalf("expected %s to stay protected", rawURL)
+		}
 	}
 }
 

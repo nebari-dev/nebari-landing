@@ -24,6 +24,8 @@ const (
 	maxHealthCheckTimeoutSeconds     = 30
 
 	maxHealthCheckPathLength = 2048
+
+	systemNamespaceSuffix = "-system"
 )
 
 var protectedHealthCheckNamespaces = map[string]struct{}{
@@ -141,6 +143,7 @@ type ServiceCache struct {
 	// was dropped, so the reason is logged once per change rather than on
 	// every watcher update.
 	healthCheckDropReasons map[string]string
+	healthCheckPolicy      HealthCheckTargetPolicy
 	log                    logr.Logger
 }
 
@@ -151,6 +154,15 @@ func NewServiceCache() *ServiceCache {
 		healthCheckDropReasons: make(map[string]string),
 		log:                    ctrl.Log.WithName("service-cache"),
 	}
+}
+
+// SetHealthCheckTargetPolicy sets which NebariApp health probe targets are
+// allowed. Call it before the first Add: services already cached keep the
+// decision made when they were added.
+func (c *ServiceCache) SetHealthCheckTargetPolicy(p HealthCheckTargetPolicy) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.healthCheckPolicy = p
 }
 
 // Add adds or updates a service in the cache from an internal App domain object.
@@ -173,11 +185,11 @@ func (c *ServiceCache) Add(a *sdapp.App) {
 	if lp.Visibility != "" {
 		visibility = lp.Visibility
 	}
-	healthCheckConfig, dropReason := buildHealthCheckConfig(a)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	healthCheckConfig, dropReason := buildHealthCheckConfig(a, c.healthCheckPolicy)
 	c.recordHealthCheckDrop(a, dropReason)
 
 	health := c.preserveHealthStatus(a.UID)
@@ -375,7 +387,7 @@ func buildURL(a *sdapp.App) string {
 // create a NebariApp controls. Static entries are operator configuration
 // (chart values): their full probe URL is taken as given and the config is
 // marked Trusted, so the health checker probes it directly from the webapi.
-func buildHealthCheckConfig(a *sdapp.App) (*HealthCheckConfig, string) {
+func buildHealthCheckConfig(a *sdapp.App, policy HealthCheckTargetPolicy) (*HealthCheckConfig, string) {
 	if a.LandingPage == nil || a.LandingPage.HealthCheck == nil || !a.LandingPage.HealthCheck.Enabled {
 		return nil, ""
 	}
@@ -454,7 +466,7 @@ func buildHealthCheckConfig(a *sdapp.App) (*HealthCheckConfig, string) {
 			"target Service %s/%s is in another namespace and no ReferenceGrant in %q permits NebariApps from %q to reference it",
 			serviceNamespace, serviceName, serviceNamespace, a.Namespace)
 	}
-	if reason := HealthCheckTargetProtection(serviceNamespace, serviceName, port); reason != "" {
+	if reason := policy.Protection(serviceNamespace, serviceName, port); reason != "" {
 		return nil, fmt.Sprintf("target %s.%s:%d is protected: %s", serviceName, serviceNamespace, port, reason)
 	}
 	return &HealthCheckConfig{
@@ -502,26 +514,50 @@ func clampHealthCheckSeconds(value, defaultValue, minValue, maxValue int) int {
 	return value
 }
 
-// HealthCheckTargetProtected reports whether a health probe target is in a
-// namespace/service/port class that must not be reachable from NebariApp-owned
-// health checks.
-func HealthCheckTargetProtected(namespace, serviceName string, port int) bool {
-	return HealthCheckTargetProtection(namespace, serviceName, port) != ""
+// HealthCheckTargetPolicy decides which NebariApp health probe targets are
+// allowed. The webapi and the probe runner each enforce it, so both must be
+// built from the same setting. The zero value allows no "*-system" namespace.
+type HealthCheckTargetPolicy struct {
+	allowedSystemNamespaces map[string]struct{}
 }
 
-// HealthCheckTargetProtection returns why a health probe target is protected,
-// or "" when it is not. Protection is by namespace (identity, GitOps,
-// control-plane, and database namespaces, plus any "*-system" namespace), by
-// explicitly listed Service, and by well-known non-HTTP infrastructure port.
+// NewHealthCheckTargetPolicy returns a policy that allows health probes in the
+// given "*-system" namespaces. Only the generic suffix rule can be lifted: a
+// namespace protected by name (kube-system, envoy-gateway-system, ...) is an
+// error, as is one the suffix rule does not cover, where the entry would do
+// nothing.
+func NewHealthCheckTargetPolicy(allowedSystemNamespaces []string) (HealthCheckTargetPolicy, error) {
+	allowed := make(map[string]struct{}, len(allowedSystemNamespaces))
+	for _, namespace := range allowedSystemNamespaces {
+		if len(validation.IsDNS1123Label(namespace)) != 0 {
+			return HealthCheckTargetPolicy{}, fmt.Errorf("namespace %q is not a valid DNS-1123 label", namespace)
+		}
+		if _, ok := protectedHealthCheckNamespaces[namespace]; ok {
+			return HealthCheckTargetPolicy{}, fmt.Errorf("namespace %q is always protected and cannot be allowed", namespace)
+		}
+		if !strings.HasSuffix(namespace, systemNamespaceSuffix) {
+			return HealthCheckTargetPolicy{}, fmt.Errorf("namespace %q does not end in %q, so it needs no entry", namespace, systemNamespaceSuffix)
+		}
+		allowed[namespace] = struct{}{}
+	}
+	return HealthCheckTargetPolicy{allowedSystemNamespaces: allowed}, nil
+}
+
+// Protection returns why a health probe target is protected, or "" when it is
+// not. Protection is by namespace (identity, GitOps, control-plane, and
+// database namespaces, plus any "*-system" namespace the policy does not
+// allow), by explicitly listed Service, and by well-known non-HTTP
+// infrastructure port. Allowing a namespace does not lift the Service and port
+// rules in it.
 // Service names are not pattern-matched: a token heuristic (any name
 // containing "kube", "dns", "redis", ...) dropped legitimate checks such as
 // kube-prometheus-stack-grafana.
-func HealthCheckTargetProtection(namespace, serviceName string, port int) string {
+func (p HealthCheckTargetPolicy) Protection(namespace, serviceName string, port int) string {
 	if _, ok := protectedHealthCheckNamespaces[namespace]; ok {
 		return fmt.Sprintf("namespace %q is protected", namespace)
 	}
-	if strings.HasSuffix(namespace, "-system") {
-		return fmt.Sprintf("namespace %q is a system namespace", namespace)
+	if _, allowed := p.allowedSystemNamespaces[namespace]; !allowed && strings.HasSuffix(namespace, systemNamespaceSuffix) {
+		return fmt.Sprintf("namespace %q is a system namespace and is not in webapi.healthCheckAllowedSystemNamespaces", namespace)
 	}
 	if _, ok := protectedHealthCheckServices[namespace+"/"+serviceName]; ok {
 		return fmt.Sprintf("Service %s/%s is protected", namespace, serviceName)

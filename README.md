@@ -272,6 +272,21 @@ A few things to keep in mind:
   the isolated probe runner apply only to `NebariApp` health checks. With `webapi.networkPolicy.enabled`, the Keycloak
   probe is covered by `egress.keycloak`; allow any other static probe target in `egress.additionalRules`.
 
+### Health checks in `-system` namespaces
+
+`NebariApp` health checks may not probe a namespace whose name ends in `-system`. Such a card shows **Unknown**, and
+the webapi logs `Health check disabled; the card will show health as unknown` with the reason. Some software packs
+install into a namespace like that. To allow it, list it:
+
+```yaml
+webapi:
+  healthCheckAllowedSystemNamespaces:
+    - nebari-llm-serving-system
+```
+
+Everyone who can create a `NebariApp` in a listed namespace can then have the health prober send GET requests to
+Services there. Namespaces protected by name, such as `kube-system` and `envoy-gateway-system`, can't be allowed: the
+chart refuses to render. Protected ports, such as 5432, stay blocked in an allowed namespace.
 
 ## Quick Start
 
