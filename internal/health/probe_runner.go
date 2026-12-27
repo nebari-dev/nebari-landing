@@ -18,18 +18,21 @@ const maxProbeRunnerBodyBytes = 4096
 // NewProbeRunnerHandler returns the HTTP handler used by the isolated
 // health-probe runner deployment. It has no Kubernetes, Redis, or Keycloak
 // clients; its pod-level NetworkPolicy is the enforcement point for health
-// target egress.
-func NewProbeRunnerHandler() http.Handler {
+// target egress. policy must match the webapi's: the runner checks each target
+// itself and answers 403 for one it does not allow.
+func NewProbeRunnerHandler(policy cache.HealthCheckTargetPolicy) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
-	mux.HandleFunc("/probe", handleProbeRunnerRequest)
+	mux.HandleFunc("/probe", func(w http.ResponseWriter, r *http.Request) {
+		handleProbeRunnerRequest(w, r, policy)
+	})
 	return mux
 }
 
-func handleProbeRunnerRequest(w http.ResponseWriter, r *http.Request) {
+func handleProbeRunnerRequest(w http.ResponseWriter, r *http.Request, policy cache.HealthCheckTargetPolicy) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -42,7 +45,7 @@ func handleProbeRunnerRequest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid probe request", http.StatusBadRequest)
 		return
 	}
-	if err := validateProbeRunnerTarget(req.ProbeURL); err != nil {
+	if err := validateProbeRunnerTarget(req.ProbeURL, policy); err != nil {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
@@ -63,7 +66,7 @@ func handleProbeRunnerRequest(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func validateProbeRunnerTarget(rawURL string) error {
+func validateProbeRunnerTarget(rawURL string, policy cache.HealthCheckTargetPolicy) error {
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
 		return fmt.Errorf("invalid probe URL")
@@ -84,7 +87,7 @@ func validateProbeRunnerTarget(rawURL string) error {
 	if len(validation.IsDNS1035Label(serviceName)) != 0 || len(validation.IsDNS1123Label(namespace)) != 0 {
 		return fmt.Errorf("probe URL must use valid service and namespace labels")
 	}
-	if cache.HealthCheckTargetProtected(namespace, serviceName, port) {
+	if policy.Protection(namespace, serviceName, port) != "" {
 		return fmt.Errorf("probe target is protected")
 	}
 	return nil

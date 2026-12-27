@@ -54,7 +54,7 @@ func dialOnly(t *testing.T, hostPort string, target *httptest.Server) http.Round
 func countingRunner(t *testing.T) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
 	var hits atomic.Int32
-	inner := NewProbeRunnerHandler()
+	inner := NewProbeRunnerHandler(cache.HealthCheckTargetPolicy{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
 		inner.ServeHTTP(w, r)

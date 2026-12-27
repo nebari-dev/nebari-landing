@@ -101,6 +101,7 @@ func main() {
 		enableDocs     bool
 		probeRunner    bool
 		probeRunnerURL string
+		probeSystemNS  string
 		staticServices string
 	)
 
@@ -144,6 +145,8 @@ func main() {
 		"Run only the isolated health-probe runner service (env: PROBE_RUNNER)")
 	flag.StringVar(&probeRunnerURL, "health-probe-runner-url", os.Getenv("HEALTH_PROBE_RUNNER_URL"),
 		"URL of the isolated health-probe runner service (env: HEALTH_PROBE_RUNNER_URL)")
+	flag.StringVar(&probeSystemNS, "health-check-allowed-system-namespaces", os.Getenv("HEALTH_CHECK_ALLOWED_SYSTEM_NAMESPACES"),
+		"Comma-separated *-system namespaces NebariApp health checks may probe; set the same value on the probe runner (env: HEALTH_CHECK_ALLOWED_SYSTEM_NAMESPACES)")
 	flag.StringVar(&staticServices, "static-services", os.Getenv("STATIC_SERVICES"),
 		"JSON array of landing-page entries served without a NebariApp, e.g. the Keycloak admin console (env: STATIC_SERVICES)")
 
@@ -168,8 +171,14 @@ func main() {
 		"notificationsLifecycle", notifLifecycle,
 	)
 
+	probePolicy, err := cache.NewHealthCheckTargetPolicy(splitList(probeSystemNS))
+	if err != nil {
+		setupLog.Error(err, "Invalid health check allowed system namespaces")
+		os.Exit(1)
+	}
+
 	if probeRunner {
-		runProbeRunner(port)
+		runProbeRunner(port, probePolicy)
 		return
 	}
 
@@ -190,6 +199,7 @@ func main() {
 	defer cancel()
 
 	serviceCache := cache.NewServiceCache()
+	serviceCache.SetHealthCheckTargetPolicy(probePolicy)
 
 	// Static entries are loaded before the watcher starts so they are present
 	// from the first request. The watcher only removes entries by NebariApp
@@ -398,7 +408,7 @@ func main() {
 	setupLog.Info("Server stopped")
 }
 
-func runProbeRunner(port int) {
+func runProbeRunner(port int, policy cache.HealthCheckTargetPolicy) {
 	setupLog.Info("Starting isolated health probe runner", "port", port)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -406,7 +416,7 @@ func runProbeRunner(port int) {
 
 	server := &http.Server{
 		Addr:         fmt.Sprintf(":%d", port),
-		Handler:      health.NewProbeRunnerHandler(),
+		Handler:      health.NewProbeRunnerHandler(policy),
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 40 * time.Second,
 		IdleTimeout:  60 * time.Second,
@@ -479,15 +489,21 @@ func envDuration(name string, def time.Duration) time.Duration {
 // "*" is returned as a single-element slice so the CORS middleware recognises it
 // as "allow all".
 func splitOrigins(raw string) []string {
+	out := splitList(raw)
+	if len(out) == 0 {
+		return []string{"*"}
+	}
+	return out
+}
+
+// splitList splits a comma-separated string into its trimmed, non-empty parts.
+func splitList(raw string) []string {
 	parts := strings.Split(raw, ",")
 	out := make([]string, 0, len(parts))
 	for _, p := range parts {
 		if t := strings.TrimSpace(p); t != "" {
 			out = append(out, t)
 		}
-	}
-	if len(out) == 0 {
-		return []string{"*"}
 	}
 	return out
 }

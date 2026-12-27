@@ -570,6 +570,49 @@ func TestBuildHealthCheckConfig_RejectsProtectedTargets(t *testing.T) {
 	}
 }
 
+func TestAdd_AllowedSystemNamespaceKeepsHealthCheck(t *testing.T) {
+	policy, err := NewHealthCheckTargetPolicy([]string{"pack-system"})
+	if err != nil {
+		t.Fatalf("NewHealthCheckTargetPolicy: %v", err)
+	}
+	c := NewServiceCache()
+	c.SetHealthCheckTargetPolicy(policy)
+
+	for _, tt := range []struct {
+		namespace string
+		port      int
+		wantURL   string
+	}{
+		{namespace: "pack-system", port: 8080, wantURL: "http://frontend.pack-system:8080/"},
+		{namespace: "pack-system", port: 5432},
+		{namespace: "other-system", port: 8080},
+	} {
+		a := makeApp("uid-system", "app", tt.namespace, "app.example.com", &sdapp.LandingPage{
+			Enabled:     true,
+			HealthCheck: &sdapp.HealthCheck{Enabled: true, Path: "/"},
+		})
+		a.ServiceName = "frontend"
+		a.ServicePort = tt.port
+		c.Add(a)
+
+		got := ""
+		if cfg := c.Get("uid-system").HealthCheckConfig; cfg != nil {
+			got = cfg.ProbeURL
+		}
+		if got != tt.wantURL {
+			t.Errorf("%s:%d probe URL = %q, want %q", tt.namespace, tt.port, got, tt.wantURL)
+		}
+	}
+}
+
+func TestNewHealthCheckTargetPolicy_RejectsInvalidNamespaces(t *testing.T) {
+	for _, namespace := range []string{"kube-system", "envoy-gateway-system", "metallb-system", "keycloak", "team-a", "Bad_Name-system", ""} {
+		if _, err := NewHealthCheckTargetPolicy([]string{namespace}); err == nil {
+			t.Errorf("expected namespace %q to be rejected", namespace)
+		}
+	}
+}
+
 // healthCheckApp returns a same-namespace app with an enabled health check on
 // the given backend Service.
 func healthCheckApp(uid, serviceName string, servicePort, healthPort int) *sdapp.App {
@@ -602,7 +645,7 @@ func TestBuildHealthCheckConfig_HonoursHealthCheckPortOverride(t *testing.T) {
 }
 
 func TestBuildHealthCheckConfig_RejectsProtectedHealthCheckPortOverride(t *testing.T) {
-	cfg, reason := buildHealthCheckConfig(healthCheckApp("uid-port-protected", "app-backend", 8080, 5432))
+	cfg, reason := buildHealthCheckConfig(healthCheckApp("uid-port-protected", "app-backend", 8080, 5432), HealthCheckTargetPolicy{})
 	if cfg != nil {
 		t.Fatalf("expected protected healthCheck.port to disable health check, got %+v", cfg)
 	}
@@ -622,7 +665,7 @@ func TestBuildHealthCheckConfig_AllowsServiceNamesWithInfrastructureTokens(t *te
 		"metadata-api",
 	} {
 		t.Run(serviceName, func(t *testing.T) {
-			cfg, reason := buildHealthCheckConfig(healthCheckApp("uid-"+serviceName, serviceName, 80, 0))
+			cfg, reason := buildHealthCheckConfig(healthCheckApp("uid-"+serviceName, serviceName, 80, 0), HealthCheckTargetPolicy{})
 			if cfg == nil {
 				t.Fatalf("expected health check config, dropped: %s", reason)
 			}
@@ -686,7 +729,7 @@ func TestBuildHealthCheckConfig_ReturnsDropReason(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			cfg, reason := buildHealthCheckConfig(tt.app())
+			cfg, reason := buildHealthCheckConfig(tt.app(), HealthCheckTargetPolicy{})
 			if cfg != nil {
 				t.Fatalf("expected health check to be dropped, got %+v", cfg)
 			}
@@ -696,7 +739,7 @@ func TestBuildHealthCheckConfig_ReturnsDropReason(t *testing.T) {
 		})
 	}
 
-	if cfg, reason := buildHealthCheckConfig(makeApp("uid", "app", "team-a", "app.example.com", &sdapp.LandingPage{Enabled: true})); cfg != nil || reason != "" {
+	if cfg, reason := buildHealthCheckConfig(makeApp("uid", "app", "team-a", "app.example.com", &sdapp.LandingPage{Enabled: true}), HealthCheckTargetPolicy{}); cfg != nil || reason != "" {
 		t.Errorf("unconfigured health check: got %+v / %q, want nil / empty reason", cfg, reason)
 	}
 }
@@ -805,7 +848,7 @@ func TestBuildHealthCheckConfig_StaticURLIsTrusted(t *testing.T) {
 			IntervalSeconds: 1,
 		}},
 	}
-	cfg, reason := buildHealthCheckConfig(a)
+	cfg, reason := buildHealthCheckConfig(a, HealthCheckTargetPolicy{})
 	if cfg == nil {
 		t.Fatalf("expected a config for the static entry, dropped: %s", reason)
 	}
@@ -821,7 +864,7 @@ func TestBuildHealthCheckConfig_StaticURLIsTrusted(t *testing.T) {
 }
 
 func TestBuildHealthCheckConfig_NebariAppConfigsAreUntrusted(t *testing.T) {
-	cfg, reason := buildHealthCheckConfig(untrustedHealthCheckApp())
+	cfg, reason := buildHealthCheckConfig(untrustedHealthCheckApp(), HealthCheckTargetPolicy{})
 	if cfg == nil {
 		t.Fatalf("expected a config, dropped: %s", reason)
 	}
@@ -833,7 +876,7 @@ func TestBuildHealthCheckConfig_NebariAppConfigsAreUntrusted(t *testing.T) {
 func TestBuildHealthCheckConfig_RejectsURLFromNebariApp(t *testing.T) {
 	a := untrustedHealthCheckApp()
 	a.LandingPage.HealthCheck.URL = "http://keycloak.keycloak.svc:8080/realms/nebari"
-	cfg, reason := buildHealthCheckConfig(a)
+	cfg, reason := buildHealthCheckConfig(a, HealthCheckTargetPolicy{})
 	if cfg != nil {
 		t.Fatalf("expected a NebariApp-supplied probe URL to be dropped, got %+v", *cfg)
 	}
