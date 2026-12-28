@@ -171,3 +171,58 @@ test("services table keeps headers and rows in bounds while resizing", async ({ 
     ).toBe(false);
   }
 });
+
+test("view toggle fills the row on small screens, like the other controls", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto("/");
+
+  const searchBox = await getBox(page.getByRole("textbox", { name: "Search services" }));
+  const sortBox = await getBox(page.getByRole("combobox", { name: "Sort services" }));
+  const toggleBox = await getBox(page.getByRole("group", { name: "View" }));
+  const gridBox = await getBox(page.getByRole("button", { name: "Grid" }));
+  const tableBox = await getBox(page.getByRole("button", { name: "Table" }));
+
+  expect(toggleBox.x).toBeCloseTo(searchBox.x, 0);
+  expect(toggleBox.width).toBeCloseTo(searchBox.width, 0);
+  expect(toggleBox.y).toBeGreaterThanOrEqual(sortBox.y + sortBox.height);
+  expect(Math.abs(gridBox.width - tableBox.width)).toBeLessThanOrEqual(1);
+});
+
+test.describe("category badges", () => {
+  const longCategory = "Extraordinarily Long Operator Defined Category Name";
+
+  test.use({
+    services: [
+      [{ ...longService, category: [longCategory, "Platform"] }, ...richerServices],
+      { scope: "test" },
+    ],
+  });
+
+  test("stay on one line inside their column at every width", async ({ page }) => {
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/");
+      await page.getByRole("button", { name: "Table" }).click();
+
+      const table = page.getByRole("table", { name: "Services" });
+      const statusBox = await getBox(table.getByText("Healthy", { exact: true }).first());
+
+      for (const category of ["Data Science", "Machine Learning", longCategory]) {
+        const badge = table.getByText(category, { exact: true }).first();
+        const badgeBox = await getBox(badge);
+        const cellBox = await getBox(badge.locator("xpath=ancestor::td"));
+
+        expect(badgeBox.height, `${category} at ${width}px`).toBeCloseTo(statusBox.height, 0);
+        expect(badgeBox.x + badgeBox.width, `${category} at ${width}px`).toBeLessThanOrEqual(
+          cellBox.x + cellBox.width,
+        );
+        if (category !== longCategory) {
+          expect(
+            await badge.evaluate((element) => element.scrollWidth > element.clientWidth),
+            `${category} truncated at ${width}px`,
+          ).toBe(false);
+        }
+      }
+    }
+  });
+});
