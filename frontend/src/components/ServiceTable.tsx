@@ -43,7 +43,7 @@ export function ServicesTable({
       <colgroup>
         <col className="w-13" />
         <col className="w-[42.5%]" />
-        <col className="w-[18%]" />
+        <col className="w-38 lg:w-[18%]" />
         <col />
       </colgroup>
 

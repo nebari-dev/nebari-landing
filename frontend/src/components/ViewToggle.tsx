@@ -1,4 +1,5 @@
 import type { ServicesView } from "../lib/preferences";
+import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
 import { ButtonGroup } from "./ui/button-group";
 
@@ -12,12 +13,13 @@ const VIEWS: { value: ServicesView; label: string }[] = [
 type ViewToggleProps = {
   view: ServicesView;
   onChange: (view: ServicesView) => void;
+  className?: string;
 };
 
 /** Grid / Table view switch. */
-export function ViewToggle({ view, onChange }: ViewToggleProps) {
+export function ViewToggle({ view, onChange, className }: ViewToggleProps) {
   return (
-    <ButtonGroup aria-label="View">
+    <ButtonGroup aria-label="View" className={cn("*:flex-1", className)}>
       {VIEWS.map(({ value, label }) => (
         <Button
           key={value}

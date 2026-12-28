@@ -73,12 +73,9 @@ export function ServiceTableRow({ service, onTogglePin }: ServiceTableRowProps) 
         </div>
       </TableCell>
 
-      <TableCell className="h-14 px-3 whitespace-normal">
+      <TableCell className="h-14 px-3">
         <div className="flex min-w-0 flex-wrap gap-1">
-          <CategoryBadges
-            categories={service.category}
-            badgeClassName="max-w-full whitespace-normal break-words"
-          />
+          <CategoryBadges categories={service.category} />
         </div>
       </TableCell>
 

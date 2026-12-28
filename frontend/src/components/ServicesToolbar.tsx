@@ -32,7 +32,7 @@ export function ServicesToolbar({
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <ServiceSearch value={query} onChange={onQueryChange} className="w-full sm:w-70" />
 
-      <div className="order-last flex w-full min-w-0 flex-col gap-2 sm:flex-row sm:items-center lg:order-none lg:w-auto lg:flex-1">
+      <div className="flex w-full min-w-0 flex-col gap-2 sm:order-last sm:flex-row sm:items-center lg:order-none lg:w-auto lg:flex-1">
         <CategoryFilter
           categories={categories}
           value={selectedCategories}
@@ -42,9 +42,7 @@ export function ServicesToolbar({
         <SortSelect sort={sort} onChange={onSortChange} className="sm:w-auto sm:min-w-39" />
       </div>
 
-      <div className="ml-auto">
-        <ViewToggle view={view} onChange={onViewChange} />
-      </div>
+      <ViewToggle view={view} onChange={onViewChange} className="w-full sm:ml-auto sm:w-fit" />
     </div>
   );
 }
