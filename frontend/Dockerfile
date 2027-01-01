@@ -23,8 +23,9 @@ COPY --from=builder /app/dist /usr/share/nginx/html
 
 # SPA-friendly nginx config: serve index.html for all unknown paths so that
 # client-side routing (React Router / TanStack Router) works correctly.
-# The Helm chart mounts its own nginx.conf over this one, so keep the caching
-# rules in sync with charts/nebari-landing/templates/frontend/configmap.yaml.
+# The Helm chart replaces /etc/nginx/nginx.conf, so this file is not loaded
+# there. Keep the caching rules in sync with
+# charts/nebari-landing/templates/frontend/configmap.yaml.
 RUN printf 'server {\n\
     listen       80;\n\
     server_name  _;\n\
@@ -43,9 +44,9 @@ RUN printf 'server {\n\
     try_files $uri =404;\n\
     }\n\
     \n\
-    # Revalidate the entry page and runtime config on every load.\n\
+    # Never store the entry page; revalidate the runtime config on every load.\n\
     location = /index.html {\n\
-    add_header Cache-Control "no-cache" always;\n\
+    add_header Cache-Control "no-store" always;\n\
     }\n\
     location = /config.json {\n\
     add_header Cache-Control "no-cache" always;\n\
