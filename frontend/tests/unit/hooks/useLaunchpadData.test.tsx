@@ -55,7 +55,9 @@ describe("useLaunchpadData ws-ticket exchange", () => {
       }),
     );
 
-    renderHook(() => useLaunchpadData({ name: "alice" }));
+    // Keep one user object across renders. A new one reconnects the WebSocket.
+    const user = { name: "alice" };
+    renderHook(() => useLaunchpadData(user));
 
     await waitFor(() => {
       expect(mockedApiFetch).toHaveBeenCalledWith("/ws-ticket", { method: "POST" });
