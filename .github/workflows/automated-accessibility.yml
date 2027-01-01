@@ -5,7 +5,12 @@ on:
     branches: [main]
     paths:
       - "frontend/**"
-      - ".github/workflows/frontend-accessibility.yml"
+      - ".github/workflows/automated-accessibility.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/automated-accessibility.yml"
   workflow_dispatch:
 
 jobs:
