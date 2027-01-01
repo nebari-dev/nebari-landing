@@ -16,6 +16,15 @@ describe("Header", () => {
     expect(screen.getByText("John Doe")).toBeInTheDocument();
   });
 
+  it.each([
+    ["name", { name: "John Doe", email: "john@example.com" }, "John Doe Account menu"],
+    ["email", { email: "john@example.com" }, "john@example.com Account menu"],
+  ])("includes the visible %s in the account button's accessible name", (_, user, expected) => {
+    render(<Header user={user} />);
+
+    expect(screen.getByRole("button", { name: expected })).toBeInTheDocument();
+  });
+
   it("selects a theme mode from the profile menu", async () => {
     const user = userEvent.setup();
     const onThemeChange = vi.fn();

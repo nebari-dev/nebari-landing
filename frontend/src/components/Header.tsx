@@ -67,18 +67,19 @@ export function Header(props: HeaderProps): ReactNode {
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger
               variant="ghost"
-              aria-label="Account menu"
               className="h-auto px-2.5 py-1 hover:bg-header-action-hover hover:no-underline focus-visible:ring-offset-0 active:bg-header-action-hover data-[popup-open]:bg-header-action-hover data-[popup-open]:no-underline"
             >
-              <Avatar>
-                {user.image ? <AvatarImage src={user.image} alt={user.name ?? "User"} /> : null}
+              {/* Decorative: the name next to it already identifies the user. */}
+              <Avatar aria-hidden="true">
+                {user.image ? <AvatarImage src={user.image} alt="" /> : null}
                 <AvatarFallback className="bg-primary font-semibold text-primary-foreground">
                   {initials}
                 </AvatarFallback>
               </Avatar>
-
-              <span>{user.name ?? user.email ?? "Account"}</span>
-
+              {/* The accessible name must include the visible name (WCAG 2.5.3), so
+                  extend it with hidden text instead of replacing it with aria-label. */}
+              <span>{user.name ?? user.email ?? "Account"}</span>{" "}
+              <span className="sr-only">Account menu</span>
               <ChevronDown />
             </DropdownMenuTrigger>
 

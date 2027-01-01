@@ -10,7 +10,7 @@ test("header accessibility tree stays stable", async ({ page }) => {
   // as the only header action next to the logo.
   await expect(header).toMatchAriaSnapshot(`
     - link "Go to homepage"
-    - button "Account menu"
+    - button "Test User Account menu"
   `);
 });
 
